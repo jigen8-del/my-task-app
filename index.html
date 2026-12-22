@@ -687,3 +687,665 @@
     };
     const ENERGY_EXP = {
       light: 10,
+      normal: 25,
+      heavy: 50
+    };
+
+    // レベルに応じたジョブ（称号）定義
+    function getJobTitle(level) {
+      if (level >= 15) return "光の戦士";
+      if (level >= 11) return "ナイト";
+      if (level >= 8) return "賢者";
+      if (level >= 5) return "導師";
+      if (level >= 3) return "見習い";
+      return "すっぴん";
+    }
+
+    // ===== 安全な localStorage ヘルパー =====
+    function safeGetStorage(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    }
+
+    function safeSetStorage(key, value) {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        // 保存できない環境でも操作は止めない
+      }
+    }
+
+    function safeRemoveStorage(key) {
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        // 削除できない環境でも操作は止めない
+      }
+    }
+
+    // ===== レトロRPG風ピコピコ音エンジン（安全装置つき） =====
+    let audioCtx = null;
+    let soundEnabled = loadSoundSetting();
+
+    function loadSoundSetting() {
+      const raw = safeGetStorage(SOUND_KEY);
+      return raw === null ? true : raw === "true";
+    }
+
+    function saveSoundSetting() {
+      safeSetStorage(SOUND_KEY, String(soundEnabled));
+    }
+
+    function ensureAudioCtx() {
+      if (!soundEnabled) return null;
+      try {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          const res = audioCtx.resume();
+          if (res && typeof res.catch === "function") {
+            res.catch(() => {});
+          }
+        }
+        return audioCtx;
+      } catch {
+        return null;
+      }
+    }
+
+    function playTone(freq, duration, startOffset = 0, type = "square", volume = 0.08) {
+      try {
+        const ctx = ensureAudioCtx();
+        if (!ctx) return;
+
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
+
+        gain.gain.setValueAtTime(volume, ctx.currentTime + startOffset);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOffset + duration);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(ctx.currentTime + startOffset);
+        osc.stop(ctx.currentTime + startOffset + duration);
+      } catch {
+        // 音が鳴らせない環境でもアプリの操作は止めない
+      }
+    }
+
+    const sfx = {
+      cursor() { playTone(987.77, 0.055, 0, "square", 0.05); },
+      confirm() {
+        playTone(783.99, 0.06, 0, "square", 0.06);
+        playTone(1046.5, 0.09, 0.055, "square", 0.06);
+      },
+      cancel() {
+        playTone(220, 0.07, 0, "sawtooth", 0.055);
+        playTone(164.81, 0.1, 0.06, "sawtooth", 0.055);
+      },
+      exp() {
+        playTone(659.25, 0.07, 0, "square", 0.06);
+        playTone(880.0, 0.07, 0.06, "square", 0.06);
+        playTone(1318.51, 0.16, 0.12, "square", 0.065);
+      },
+      levelUp() {
+        const notes = [
+          [523.25, 0.08, 0.0],
+          [659.25, 0.08, 0.08],
+          [783.99, 0.08, 0.16],
+          [1046.5, 0.22, 0.24],
+          [783.99, 0.09, 0.46],
+          [1046.5, 0.36, 0.56]
+        ];
+        notes.forEach(([f, d, t]) => playTone(f, d, t, "square", 0.075));
+      }
+    };
+    // =========================================================
+
+    let items = loadItems();
+    let stats = loadStats();
+    let activeTimer = loadTimer();
+    let timerIntervalId = null;
+
+    const taskInput = document.getElementById("taskInput");
+    const addBtn = document.getElementById("addBtn");
+    const copyMarkdownBtn = document.getElementById("copyMarkdownBtn");
+    const soundToggleBtn = document.getElementById("soundToggleBtn");
+    const clearDoneBtn = document.getElementById("clearDoneBtn");
+    const toast = document.getElementById("toast");
+
+    function updateSoundButton() {
+      soundToggleBtn.textContent = soundEnabled ? "♪ 音: ON" : "♪ 音: OFF";
+      soundToggleBtn.classList.toggle("is-off", !soundEnabled);
+    }
+
+    function loadItems() {
+      try {
+        const raw = safeGetStorage(STORAGE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter((it) => it && typeof it === "object" && typeof it.text === "string");
+      } catch {
+        return [];
+      }
+    }
+
+    function saveItems() {
+      try {
+        safeSetStorage(STORAGE_KEY, JSON.stringify(items));
+      } catch {
+        // 何もしない
+      }
+    }
+
+    function loadStats() {
+      try {
+        const raw = safeGetStorage(STATS_KEY);
+        if (!raw) return { exp: 0 };
+        const parsed = JSON.parse(raw);
+        const exp = parsed && Number.isFinite(Number(parsed.exp)) ? Math.max(0, Number(parsed.exp)) : 0;
+        return { exp };
+      } catch {
+        return { exp: 0 };
+      }
+    }
+
+    function saveStats() {
+      try {
+        safeSetStorage(STATS_KEY, JSON.stringify(stats));
+      } catch {
+        // 何もしない
+      }
+    }
+
+    function loadTimer() {
+      try {
+        const raw = safeGetStorage(TIMER_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed.id !== "string" || !Number.isFinite(Number(parsed.startedAt))) {
+          return null;
+        }
+        return { id: parsed.id, startedAt: Number(parsed.startedAt) };
+      } catch {
+        return null;
+      }
+    }
+
+    function saveTimer() {
+      try {
+        if (activeTimer) {
+          safeSetStorage(TIMER_KEY, JSON.stringify(activeTimer));
+        } else {
+          safeRemoveStorage(TIMER_KEY);
+        }
+      } catch {
+        // 何もしない
+      }
+    }
+
+    function formatElapsed(ms) {
+      const totalSec = Math.max(0, Math.floor(ms / 1000));
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      const pad = (n) => String(n).padStart(2, "0");
+      return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    }
+
+    function startTimerTick() {
+      if (timerIntervalId) clearInterval(timerIntervalId);
+      if (!activeTimer) return;
+      timerIntervalId = setInterval(() => {
+        if (!activeTimer) return;
+        const el = document.querySelector(`[data-timer-display="${activeTimer.id}"]`);
+        if (el) {
+          el.textContent = formatElapsed(Date.now() - activeTimer.startedAt);
+        }
+      }, 1000);
+    }
+
+    function stopActiveTimer(record = true) {
+      if (!activeTimer) return 0;
+      const { id, startedAt } = activeTimer;
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      const addedMin = Math.max(1, Math.round(elapsedMs / 60000));
+
+      activeTimer = null;
+      saveTimer();
+      if (timerIntervalId) {
+        clearInterval(timerIntervalId);
+        timerIntervalId = null;
+      }
+
+      if (record) {
+        const item = items.find((it) => it.id === id);
+        if (item) {
+          const prev = item.actMin === "" || item.actMin === undefined ? 0 : Number(item.actMin);
+          item.actMin = (Number.isFinite(prev) ? prev : 0) + addedMin;
+          saveItems();
+          return addedMin;
+        }
+      }
+      return 0;
+    }
+
+    function toggleTimer(id) {
+      if (activeTimer && activeTimer.id === id) {
+        const added = stopActiveTimer(true);
+        render();
+        sfx.cursor();
+        showToast(`計測停止！実績に +${added}分 を記録した`);
+        return;
+      }
+
+      if (activeTimer) {
+        stopActiveTimer(true);
+      }
+
+      activeTimer = { id, startedAt: Date.now() };
+      saveTimer();
+      render();
+      startTimerTick();
+      sfx.confirm();
+    }
+
+    function getLevelInfo(totalExp) {
+      let level = 1;
+      let remaining = Number.isFinite(totalExp) ? Math.max(0, totalExp) : 0;
+      let needed = 50;
+      while (remaining >= needed) {
+        remaining -= needed;
+        level += 1;
+        needed += 30;
+      }
+      return {
+        level,
+        job: getJobTitle(level),
+        currentExpInLevel: remaining,
+        neededForNext: needed,
+        toNext: needed - remaining
+      };
+    }
+
+    function renderStats() {
+      const info = getLevelInfo(stats.exp);
+      document.getElementById("stat-job").textContent = info.job;
+      document.getElementById("stat-lv").textContent = info.level;
+      document.getElementById("stat-exp").textContent = stats.exp;
+      document.getElementById("stat-next").textContent = info.toNext;
+      const pct = Math.min(100, Math.round((info.currentExpInLevel / info.neededForNext) * 100));
+      document.getElementById("exp-gauge-fill").style.width = `${pct}%`;
+    }
+
+    function showToast(message, isLevelUp = false) {
+      toast.textContent = message;
+      toast.classList.toggle("level-up", isLevelUp);
+      toast.classList.add("show");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        toast.classList.remove("show");
+      }, isLevelUp ? 3600 : 2000);
+    }
+
+    function addTasksFromInput() {
+      const lines = taskInput.value
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+
+      if (lines.length === 0) return;
+
+      const now = Date.now();
+      lines.forEach((text, index) => {
+        items.unshift({
+          id: `${now}-${index}-${Math.random().toString(36).slice(2, 7)}`,
+          text,
+          status: "inbox",
+          energy: "normal",
+          expAwarded: false,
+          estMin: "",
+          actMin: ""
+        });
+      });
+
+      taskInput.value = "";
+      saveItems();
+      render();
+      showToast(`${lines.length}件をリストに記録した！`);
+      sfx.confirm();
+    }
+
+    function moveItem(id, newStatus) {
+      const item = items.find((it) => it.id === id);
+      if (!item) return;
+
+      const prevStatus = item.status;
+      item.status = newStatus;
+
+      let timerAdded = 0;
+      if (newStatus === "done" && activeTimer && activeTimer.id === id) {
+        timerAdded = stopActiveTimer(true);
+      }
+
+      let soundType = "cursor";
+      if (newStatus === "done" && prevStatus !== "done" && !item.expAwarded) {
+        const beforeInfo = getLevelInfo(stats.exp);
+        const gained = ENERGY_EXP[item.energy] || 25;
+        stats.exp += gained;
+        item.expAwarded = true;
+        saveStats();
+
+        const afterInfo = getLevelInfo(stats.exp);
+        const timeNote = timerAdded > 0 ? `（実績+${timerAdded}分）` : "";
+        if (afterInfo.level > beforeInfo.level) {
+          soundType = "levelUp";
+          const jobMsg = afterInfo.job !== beforeInfo.job
+            ? ` ／ ジョブチェンジ：【${afterInfo.job}】！`
+            : "";
+          showToast(`★ LEVEL UP！ LV ${beforeInfo.level} → LV ${afterInfo.level}${jobMsg}（+${gained} EXP）${timeNote}`, true);
+        } else {
+          soundType = "exp";
+          showToast(`${gained} EXP を獲得した！${timeNote}`);
+        }
+      }
+
+      saveItems();
+      render();
+      if (soundType === "levelUp") sfx.levelUp();
+      else if (soundType === "exp") sfx.exp();
+      else sfx.cursor();
+    }
+
+    function cycleEnergy(id) {
+      const item = items.find((it) => it.id === id);
+      if (!item) return;
+      const idx = ENERGY_ORDER.indexOf(item.energy);
+      item.energy = ENERGY_ORDER[(idx + 1) % ENERGY_ORDER.length];
+      saveItems();
+      render();
+      sfx.confirm();
+    }
+
+    function updateTime(id, field, value, diffEl) {
+      const item = items.find((it) => it.id === id);
+      if (!item) return;
+      item[field] = value === "" ? "" : Math.max(0, Number(value));
+      saveItems();
+      updateDiffLabel(item, diffEl);
+    }
+
+    function updateDiffLabel(item, diffEl) {
+      const est = item.estMin;
+      const act = item.actMin;
+      if (est === "" || est === undefined || act === "" || act === undefined || Number.isNaN(Number(est)) || Number.isNaN(Number(act))) {
+        diffEl.textContent = "";
+        diffEl.className = "time-diff";
+        return;
+      }
+      const diff = Number(act) - Number(est);
+      if (diff < 0) {
+        diffEl.textContent = `(${diff}分)`;
+        diffEl.className = "time-diff fast";
+      } else if (diff === 0) {
+        diffEl.textContent = "(ぴったり！)";
+        diffEl.className = "time-diff exact";
+      } else {
+        diffEl.textContent = `(+${diff}分)`;
+        diffEl.className = "time-diff slow";
+      }
+    }
+
+    function deleteItem(id) {
+      if (activeTimer && activeTimer.id === id) {
+        stopActiveTimer(false);
+      }
+      items = items.filter((it) => it.id !== id);
+      saveItems();
+      render();
+      sfx.cancel();
+    }
+
+    function clearDoneItems() {
+      const doneItems = items.filter((it) => it.status === "done");
+      if (doneItems.length === 0) return;
+
+      const ok = window.confirm(`「完了」にある ${doneItems.length} 件をまとめて削除しますか？\n（LV・EXP・ジョブはそのまま残ります）`);
+      if (!ok) return;
+
+      if (activeTimer && doneItems.some((it) => it.id === activeTimer.id)) {
+        stopActiveTimer(false);
+      }
+
+      items = items.filter((it) => it.status !== "done");
+      saveItems();
+      render();
+      sfx.cancel();
+      showToast(`完了した ${doneItems.length} 件を整理した！`);
+    }
+
+    function formatTimeMarkdown(item) {
+      const parts = [];
+      if (item.estMin !== "" && item.estMin !== undefined) parts.push(`予想${item.estMin}分`);
+      if (item.actMin !== "" && item.actMin !== undefined) parts.push(`実績${item.actMin}分`);
+      return parts.length > 0 ? ` / ${parts.join("・")}` : "";
+    }
+
+    function buildMarkdown() {
+      const info = getLevelInfo(stats.exp);
+      const header = `# ステータス：【${info.job}】LV ${info.level} / 累計 ${stats.exp} EXP`;
+      const statuses = ["now", "inbox", "hold", "done"];
+      const sections = statuses.map((status) => {
+        const list = items.filter((it) => it.status === status);
+        const heading = `## ${STATUS_LABELS[status]}（${list.length}）`;
+        if (list.length === 0) {
+          return `${heading}\n- なし`;
+        }
+        const checkbox = status === "done" ? "[x]" : "[ ]";
+        const lines = list.map((it) => `- ${checkbox} ${it.text}（${ENERGY_LABELS[it.energy] || "普通"}${formatTimeMarkdown(it)}）`);
+        return `${heading}\n${lines.join("\n")}`;
+      });
+      return `${header}\n\n${sections.join("\n\n")}`;
+    }
+
+    async function copyMarkdown() {
+      const md = buildMarkdown();
+      try {
+        await navigator.clipboard.writeText(md);
+        showToast("Markdownでコピーした！");
+      } catch {
+        const helper = document.createElement("textarea");
+        helper.value = md;
+        document.body.appendChild(helper);
+        helper.select();
+        document.execCommand("copy");
+        document.body.removeChild(helper);
+        showToast("Markdownでコピーした！");
+      }
+      sfx.confirm();
+    }
+
+    function render() {
+      renderStats();
+      const statuses = ["inbox", "now", "hold", "done"];
+
+      statuses.forEach((status) => {
+        const listEl = document.getElementById(`list-${status}`);
+        const countEl = document.getElementById(`count-${status}`);
+        const filtered = items.filter((it) => (it.status || "inbox") === status);
+
+        countEl.textContent = filtered.length;
+        listEl.innerHTML = "";
+
+        if (status === "now") {
+          const nowCol = document.getElementById("column-now");
+          nowCol.classList.toggle("is-over", filtered.length > 3);
+        }
+
+        if (status === "done" && clearDoneBtn) {
+          clearDoneBtn.disabled = filtered.length === 0;
+        }
+
+        if (filtered.length === 0) {
+          const empty = document.createElement("p");
+          empty.className = "empty-text";
+          empty.textContent = "－ なし －";
+          listEl.appendChild(empty);
+          return;
+        }
+
+        filtered.forEach((item) => {
+          const energyKey = ENERGY_LABELS[item.energy] ? item.energy : "normal";
+          const isRunning = activeTimer && activeTimer.id === item.id;
+          const card = document.createElement("article");
+          card.className = isRunning ? "card is-running" : "card";
+
+          const text = document.createElement("p");
+          text.className = "card-text";
+          text.textContent = item.text;
+          card.appendChild(text);
+
+          // 予想時間・実績時間エリア
+          const timeRow = document.createElement("div");
+          timeRow.className = "time-row";
+
+          const diffEl = document.createElement("span");
+          diffEl.className = "time-diff";
+
+          const estWrap = document.createElement("label");
+          estWrap.className = "time-field";
+          estWrap.textContent = "予想";
+          const estInput = document.createElement("input");
+          estInput.type = "number";
+          estInput.min = "0";
+          estInput.inputMode = "numeric";
+          estInput.className = "time-input";
+          estInput.placeholder = "-";
+          estInput.value = item.estMin ?? "";
+          estInput.addEventListener("input", (e) => updateTime(item.id, "estMin", e.target.value, diffEl));
+          estWrap.appendChild(estInput);
+          estWrap.append("分");
+
+          const actWrap = document.createElement("label");
+          actWrap.className = "time-field";
+          actWrap.textContent = "実績";
+          const actInput = document.createElement("input");
+          actInput.type = "number";
+          actInput.min = "0";
+          actInput.inputMode = "numeric";
+          actInput.className = "time-input";
+          actInput.placeholder = "-";
+          actInput.value = item.actMin ?? "";
+          actInput.addEventListener("input", (e) => updateTime(item.id, "actMin", e.target.value, diffEl));
+          actWrap.appendChild(actInput);
+          actWrap.append("分");
+
+          updateDiffLabel(item, diffEl);
+
+          timeRow.appendChild(estWrap);
+          timeRow.appendChild(actWrap);
+          timeRow.appendChild(diffEl);
+          card.appendChild(timeRow);
+
+          // ストップウォッチ計測行
+          const timerRow = document.createElement("div");
+          timerRow.className = "timer-row";
+
+          const timerBtn = document.createElement("button");
+          timerBtn.type = "button";
+          timerBtn.className = isRunning ? "timer-btn is-running" : "timer-btn";
+          timerBtn.textContent = isRunning ? "■ 停止" : "▶ 計測";
+          timerBtn.addEventListener("click", () => toggleTimer(item.id));
+          timerRow.appendChild(timerBtn);
+
+          if (isRunning) {
+            const display = document.createElement("span");
+            display.className = "timer-display";
+            display.setAttribute("data-timer-display", item.id);
+            display.textContent = formatElapsed(Date.now() - activeTimer.startedAt);
+            timerRow.appendChild(display);
+          }
+
+          card.appendChild(timerRow);
+
+          const footer = document.createElement("div");
+          footer.className = "card-footer";
+
+          const leftMeta = document.createElement("div");
+          const energyBtn = document.createElement("button");
+          energyBtn.type = "button";
+          energyBtn.className = `energy-tag energy-${energyKey}`;
+          energyBtn.textContent = `${ENERGY_LABELS[energyKey]}`;
+          energyBtn.title = "タップで重さを切り替え";
+          energyBtn.addEventListener("click", () => cycleEnergy(item.id));
+          leftMeta.appendChild(energyBtn);
+
+          const expHint = document.createElement("span");
+          expHint.className = "exp-badge";
+          expHint.textContent = item.expAwarded ? "済" : `+${ENERGY_EXP[energyKey]}EXP`;
+          leftMeta.appendChild(expHint);
+
+          footer.appendChild(leftMeta);
+
+          const actions = document.createElement("div");
+          actions.className = "move-actions";
+
+          statuses.forEach((targetStatus) => {
+            if (targetStatus === status) return;
+            const moveBtn = document.createElement("button");
+            moveBtn.type = "button";
+            moveBtn.className = "mini-btn";
+            moveBtn.textContent = MOVE_BUTTON_LABELS[targetStatus];
+            moveBtn.addEventListener("click", () => moveItem(item.id, targetStatus));
+            actions.appendChild(moveBtn);
+          });
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "mini-btn danger";
+          delBtn.textContent = "削除";
+          delBtn.addEventListener("click", () => deleteItem(item.id));
+          actions.appendChild(delBtn);
+
+          footer.appendChild(actions);
+          card.appendChild(footer);
+          listEl.appendChild(card);
+        });
+      });
+    }
+
+    soundToggleBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      saveSoundSetting();
+      updateSoundButton();
+      if (soundEnabled) sfx.confirm();
+    });
+
+    clearDoneBtn.addEventListener("click", clearDoneItems);
+
+    addBtn.addEventListener("click", addTasksFromInput);
+    taskInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        addTasksFromInput();
+      }
+    });
+    copyMarkdownBtn.addEventListener("click", copyMarkdown);
+
+    updateSoundButton();
+    render();
+    if (activeTimer) startTimerTick();
+  </script>
+</body>
+</html>
