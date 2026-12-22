@@ -1,45 +1,469 @@
-<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
-<html>
+<!DOCTYPE html>
+<html lang="ja">
 <head>
-  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-  <meta http-equiv="Content-Style-Type" content="text/css">
-  <title></title>
-  <meta name="Generator" content="Cocoa HTML Writer">
-  <meta name="CocoaVersion" content="2775.2">
-  <style type="text/css">
-    p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica}
-    p.p2 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica; min-height: 14.0px}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>やりたいこと仕分け - コマンドメニュー</title>
+  <style>
+    :root {
+      --bg-deep: #060914;
+      --bg-mid: #0c1633;
+      --win-top: #1c3a8a;
+      --win-bottom: #07102f;
+      --win-warn-top: #7c2d12;
+      --win-warn-bottom: #2a0a04;
+      --win-done-top: #144234;
+      --win-done-bottom: #061813;
+      --win-hold-top: #2c245a;
+      --win-hold-bottom: #0d0a24;
+      --border-outer: #e8f1ff;
+      --border-inner: #7ea6e0;
+      --text-main: #f8fbff;
+      --text-muted: #a8c0e8;
+      --gold: #ffd166;
+      --cyan: #72efdd;
+      --danger: #ff7b7b;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", "Meiryo", monospace;
+      background: radial-gradient(circle at top, var(--bg-mid) 0%, var(--bg-deep) 75%);
+      color: var(--text-main);
+      line-height: 1.5;
+      letter-spacing: 0.03em;
+    }
+
+    /* FF風クラシックウィンドウ */
+    .ff-window {
+      background: linear-gradient(180deg, var(--win-top) 0%, var(--win-bottom) 100%);
+      border: 3px solid var(--border-outer);
+      border-radius: 10px;
+      box-shadow:
+        0 0 0 2px #02050f,
+        inset 0 0 0 2px var(--border-inner),
+        0 10px 24px rgba(0, 0, 0, 0.55);
+    }
+
+    .container {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      margin-bottom: 18px;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--gold);
+      text-shadow: 2px 2px 0 #000;
+    }
+
+    header h1::before {
+      content: "◆ ";
+      color: var(--cyan);
+    }
+
+    .btn {
+      appearance: none;
+      background: linear-gradient(180deg, #2448a8 0%, #0d1d52 100%);
+      color: var(--text-main);
+      border: 2px solid var(--border-outer);
+      border-radius: 6px;
+      padding: 8px 14px;
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-shadow: 1px 1px 0 #000;
+      transition: transform 0.1s ease, filter 0.15s ease;
+    }
+
+    .btn:hover {
+      filter: brightness(1.22);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #2b6cb0 0%, #112a6b 100%);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    .input-card {
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    textarea {
+      flex: 1;
+      resize: vertical;
+      min-height: 46px;
+      max-height: 160px;
+      padding: 10px 12px;
+      border: 2px solid var(--border-inner);
+      border-radius: 6px;
+      font: inherit;
+      font-size: 0.95rem;
+      color: var(--text-main);
+      background: rgba(4, 10, 30, 0.72);
+    }
+
+    textarea::placeholder {
+      color: var(--text-muted);
+    }
+
+    textarea:focus {
+      outline: none;
+      border-color: var(--gold);
+    }
+
+    .input-hint {
+      margin: 8px 0 0;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .board {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 600px) {
+      .board {
+        grid-template-columns: 1fr;
+      }
+      .input-row {
+        flex-direction: column;
+      }
+      .btn-primary {
+        width: 100%;
+        padding: 10px;
+      }
+    }
+
+    .column {
+      padding: 14px;
+      min-height: 240px;
+    }
+
+    .column[data-status="now"] {
+      background: linear-gradient(180deg, #2145a3 0%, #091642 100%);
+    }
+
+    .column[data-status="now"].is-over {
+      background: linear-gradient(180deg, var(--win-warn-top) 0%, var(--win-warn-bottom) 100%);
+      border-color: var(--gold);
+    }
+
+    .column[data-status="hold"] {
+      background: linear-gradient(180deg, var(--win-hold-top) 0%, var(--win-hold-bottom) 100%);
+    }
+
+    .column[data-status="done"] {
+      background: linear-gradient(180deg, var(--win-done-top) 0%, var(--win-done-bottom) 100%);
+    }
+
+    .column-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(232, 241, 255, 0.35);
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+    }
+
+    .column-title {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--gold);
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    .count-badge {
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid var(--border-inner);
+      color: var(--cyan);
+    }
+
+    .warn-message {
+      display: none;
+      margin: 0 0 10px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .column.is-over .warn-message {
+      display: block;
+    }
+
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .empty-text {
+      margin: 16px 0;
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .card {
+      background: rgba(5, 11, 30, 0.55);
+      border: 1px solid rgba(232, 241, 255, 0.45);
+      border-radius: 8px;
+      padding: 10px 12px;
+      position: relative;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .card:hover {
+      border-color: var(--gold);
+      background: rgba(15, 29, 72, 0.72);
+    }
+
+    .card-text {
+      margin: 0 0 10px;
+      font-size: 0.92rem;
+      word-break: break-word;
+      white-space: pre-wrap;
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    .card:hover .card-text::before {
+      content: "▶ ";
+      color: var(--gold);
+    }
+
+    .column[data-status="done"] .card-text {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    .card-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .energy-tag {
+      border: 1px solid rgba(255, 255, 255, 0.4);
+      border-radius: 4px;
+      padding: 2px 7px;
+      font: inherit;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    .energy-light { background: #14532d; color: #86efac; }
+    .energy-normal { background: #1e3a5f; color: #bfdbfe; }
+    .energy-heavy { background: #7f1d1d; color: #fca5a5; }
+
+    .move-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .mini-btn {
+      border: 1px solid rgba(232, 241, 255, 0.5);
+      background: rgba(16, 32, 82, 0.85);
+      color: var(--text-main);
+      border-radius: 4px;
+      padding: 2px 7px;
+      font: inherit;
+      font-size: 0.72rem;
+      cursor: pointer;
+    }
+
+    .mini-btn:hover {
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    .mini-btn.danger:hover {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: linear-gradient(180deg, #1c3a8a 0%, #07102f 100%);
+      border: 2px solid var(--gold);
+      color: var(--gold);
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-shadow: 1px 1px 0 #000;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 100;
+    }
+
+    .toast.show {
+      opacity: 1;
+    }
   </style>
 </head>
 <body>
-<p class="p1">あなたは優秀なWebアプリ開発者です。</p>
-<p class="p1">頭の中にある「やりたいこと」をとにかく書き出してリスト化し、そこから「今やりたい」「保留」「完了」に仕分けられる、シンプルで心地よいWebアプリを作ってください。</p>
-<p class="p2"><br></p>
-<p class="p1">### 技術条件（GitHub・Vercelでそのまま公開できるようにするため）</p>
-<p class="p1">- 外部ライブラリやサーバーを使わず、**1つの `index.html` ファイル（HTML / CSS / JavaScript をすべて統合）**だけで完結するコードにしてください。</p>
-<p class="p1">- データはブラウザの `localStorage` に自動保存し、ページを再読み込みしても消えないようにしてください。</p>
-<p class="p1">- スマホ（iPhone）でもMacのブラウザでも見やすく、操作しやすいレスポンシブデザインにしてください。</p>
-<p class="p2"><br></p>
-<p class="p1">### 必要な機能</p>
-<p class="p1">1. **とにかく書き出す（インボックス）**</p>
-<p class="p1"><span class="Apple-converted-space">   </span>- 画面上部にテキスト入力欄と「追加」ボタンを配置する。</p>
-<p class="p1"><span class="Apple-converted-space">   </span>- 改行区切りで複数行をまとめて貼り付けた場合も、自動で1行ずつ別々の項目として追加できるようにする。</p>
-<p class="p1"><span class="Apple-converted-space">   </span>- Enterキーで素早く追加できること。</p>
-<p class="p2"><br></p>
-<p class="p1">2. **4つの枠で仕分ける**</p>
-<p class="p1"><span class="Apple-converted-space">   </span>- 枠は「書き出し（未整理）」「今やりたい」「保留」「完了」の4つ。</p>
-<p class="p1"><span class="Apple-converted-space">   </span>- 各項目に小さな移動ボタンを置き、ワンタップで他の枠へ移動・削除できるようにする。</p>
-<p class="p1"><span class="Apple-converted-space">   </span>- **「今やりたい」枠には現在の件数を表示し、3件を超えたら視覚的に「少し多めかも」と分かる色やメッセージを出す**（選びすぎ防止）。</p>
-<p class="p2"><br></p>
-<p class="p1">3. **重さ・エネルギーの簡易タグ（任意）**</p>
-<p class="p1"><span class="Apple-converted-space">   </span>- 各項目にワンタップで切り替えられる「軽い」「普通」「重い」のタグをつけられるようにする。</p>
-<p class="p2"><br></p>
-<p class="p1">4. **外部メモへの書き出し（Markdownコピー）**</p>
-<p class="p1"><span class="Apple-converted-space">   </span>- 「Markdownでコピー」ボタンを1つ用意し、押すと現在のリストが枠ごとの見出し付き箇条書き（`- [ ] タスク名` など）でクリップボードにコピーされるようにする。</p>
-<p class="p2"><br></p>
-<p class="p1">### デザインの雰囲気</p>
-<p class="p1">- 情報過多にならない、落ち着いたミニマルで清潔感のあるデザイン（余白を広めにとり、目に優しい配色）。</p>
-<p class="p1">- 各枠の背景色をほんのり変えるなどして、直感的に今どこにあるかが分かるようにする。</p>
-<p class="p1">- コードの最後に、私がこの `index.html` を手元で開いて確認する手順も3行程度で簡潔に添えてください。</p>
-</body>
-</html>
+  <div class="container">
+    <header class="ff-window">
+      <h1>やりたいこと仕分け</h1>
+      <div class="header-actions">
+        <button id="copyMarkdownBtn" class="btn" type="button">Markdownで書き出し</button>
+      </div>
+    </header>
+
+    <section class="input-card ff-window">
+      <div class="input-row">
+        <textarea
+          id="taskInput"
+          rows="1"
+          placeholder="頭の中にある「やりたいこと」をここに書き出す（複数行OK）"
+        ></textarea>
+        <button id="addBtn" class="btn btn-primary" type="button">▶ 追加</button>
+      </div>
+      <p class="input-hint">Enterで追加 ／ Shift+Enterで改行 ／ セーブデータはこのブラウザに自動保存</p>
+    </section>
+
+    <main class="board">
+      <section class="column ff-window" data-status="inbox">
+        <div class="column-header">
+          <h2 class="column-title">書き出し（未整理）</h2>
+          <span class="count-badge" id="count-inbox">0</span>
+        </div>
+        <div class="list" id="list-inbox"></div>
+      </section>
+
+      <section class="column ff-window" data-status="now" id="column-now">
+        <div class="column-header">
+          <h2 class="column-title">今やりたい</h2>
+          <span class="count-badge" id="count-now">0</span>
+        </div>
+        <p class="warn-message">⚠ 少し多めかも（まずは3件以内に絞ると戦いやすい）</p>
+        <div class="list" id="list-now"></div>
+      </section>
+
+      <section class="column ff-window" data-status="hold">
+        <div class="column-header">
+          <h2 class="column-title">保留（待機）</h2>
+          <span class="count-badge" id="count-hold">0</span>
+        </div>
+        <div class="list" id="list-hold"></div>
+      </section>
+
+      <section class="column ff-window" data-status="done">
+        <div class="column-header">
+          <h2 class="column-title">完了（達成）</h2>
+          <span class="count-badge" id="count-done">0</span>
+        </div>
+        <div class="list" id="list-done"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const STORAGE_KEY = "want_to_do_sorter_v1";
+
+    const STATUS_LABELS = {
+      inbox: "書き出し（未整理）",
+      now: "今やりたい",
+      hold: "保留（待機）",
+      done: "完了（達成）"
+    };
+
+    const MOVE_BUTTON_LABELS = {
+      inbox: "未整理",
+      now: "今",
+      hold: "保留",
+      done: "完了"
+    };
+
+    const ENERGY_ORDER = ["light", "normal", "heavy"];
+    const ENERGY_LABELS = {
+      light: "軽い",
+      normal: "普通",
+      heavy: "重い"
+    };
+
+    let items = loadItems();
+
+    const taskInput = document.getElementById("taskInput");
+    const addBtn = document.getElementById("addBtn");
+    const copyMarkdownBtn = document.getElementById("copyMarkdownBtn");
+    const toast = document.getElementById("toast");
+
+    function loadItems() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveItems() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    }
+
+    function showToast(message) {
+      toast.textContent = message;
+      toast.classList.add("show");
+      clearTimeout(showToast._timer);
+      show
