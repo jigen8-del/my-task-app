@@ -61,7 +61,7 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 14px;
       padding: 14px 20px;
       margin-bottom: 18px;
     }
@@ -77,6 +77,66 @@
     header h1::before {
       content: "◆ ";
       color: var(--cyan);
+    }
+
+    /* ステータスバー（LV / EXP） */
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      background: rgba(4, 10, 30, 0.6);
+      border: 1px solid rgba(232, 241, 255, 0.4);
+      border-radius: 8px;
+      padding: 8px 14px;
+    }
+
+    .stat-item {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    .stat-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    .stat-value {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--gold);
+    }
+
+    .exp-gauge-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .exp-gauge {
+      width: 120px;
+      height: 10px;
+      background: rgba(0, 0, 0, 0.65);
+      border: 1px solid var(--border-outer);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .exp-gauge-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan) 0%, var(--gold) 100%);
+      transition: width 0.35s ease;
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
     }
 
     .btn {
@@ -106,6 +166,12 @@
       background: linear-gradient(180deg, #2b6cb0 0%, #112a6b 100%);
       border-color: var(--gold);
       color: var(--gold);
+    }
+
+    .btn-sound.is-off {
+      border-color: var(--text-muted);
+      color: var(--text-muted);
+      background: linear-gradient(180deg, #283048 0%, #111524 100%);
     }
 
     .input-card {
@@ -171,6 +237,10 @@
       .btn-primary {
         width: 100%;
         padding: 10px;
+      }
+      .status-bar {
+        width: 100%;
+        justify-content: space-between;
       }
     }
 
@@ -307,6 +377,12 @@
     .energy-normal { background: #1e3a5f; color: #bfdbfe; }
     .energy-heavy { background: #7f1d1d; color: #fca5a5; }
 
+    .exp-badge {
+      font-size: 0.7rem;
+      color: var(--cyan);
+      margin-left: 4px;
+    }
+
     .move-actions {
       display: flex;
       flex-wrap: wrap;
@@ -352,6 +428,15 @@
       pointer-events: none;
       transition: opacity 0.2s ease;
       z-index: 100;
+      text-align: center;
+    }
+
+    .toast.level-up {
+      background: linear-gradient(180deg, #92400e 0%, #451a03 100%);
+      border-color: #fff3b0;
+      color: #fff3b0;
+      font-size: 1rem;
+      padding: 12px 24px;
     }
 
     .toast.show {
@@ -363,7 +448,27 @@
   <div class="container">
     <header class="ff-window">
       <h1>やりたいこと仕分け</h1>
+
+      <div class="status-bar" aria-label="ステータス">
+        <div class="stat-item">
+          <span class="stat-label">LV</span>
+          <span class="stat-value" id="stat-lv">1</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">EXP</span>
+          <span class="stat-value" id="stat-exp">0</span>
+        </div>
+        <div class="exp-gauge-wrap">
+          <span class="stat-label">NEXT</span>
+          <div class="exp-gauge">
+            <div class="exp-gauge-fill" id="exp-gauge-fill"></div>
+          </div>
+          <span class="stat-label" id="stat-next">50</span>
+        </div>
+      </div>
+
       <div class="header-actions">
+        <button id="soundToggleBtn" class="btn btn-sound" type="button">♪ 音: ON</button>
         <button id="copyMarkdownBtn" class="btn" type="button">Markdownで書き出し</button>
       </div>
     </header>
@@ -377,7 +482,7 @@
         ></textarea>
         <button id="addBtn" class="btn btn-primary" type="button">▶ 追加</button>
       </div>
-      <p class="input-hint">Enterで追加 ／ Shift+Enterで改行 ／ セーブデータはこのブラウザに自動保存</p>
+      <p class="input-hint">Enterで追加 ／ Shift+Enterで改行 ／ 完了すると経験値（軽+10・普+25・重+50）を獲得！</p>
     </section>
 
     <main class="board">
@@ -420,6 +525,8 @@
 
   <script>
     const STORAGE_KEY = "want_to_do_sorter_v1";
+    const STATS_KEY = "want_to_do_sorter_stats_v1";
+    const SOUND_KEY = "want_to_do_sorter_sound_v1";
 
     const STATUS_LABELS = {
       inbox: "書き出し（未整理）",
@@ -441,13 +548,107 @@
       normal: "普通",
       heavy: "重い"
     };
+    const ENERGY_EXP = {
+      light: 10,
+      normal: 25,
+      heavy: 50
+    };
+
+    // ===== レトロRPG風ピコピコ音エンジン（Web Audio API） =====
+    let audioCtx = null;
+    let soundEnabled = loadSoundSetting();
+
+    function loadSoundSetting() {
+      const raw = localStorage.getItem(SOUND_KEY);
+      return raw === null ? true : raw === "true";
+    }
+
+    function saveSoundSetting() {
+      localStorage.setItem(SOUND_KEY, String(soundEnabled));
+    }
+
+    function ensureAudioCtx() {
+      if (!soundEnabled) return null;
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+        }
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq, duration, startOffset = 0, type = "square", volume = 0.08) {
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
+
+      gain.gain.setValueAtTime(volume, ctx.currentTime + startOffset);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOffset + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(ctx.currentTime + startOffset);
+      osc.stop(ctx.currentTime + startOffset + duration);
+    }
+
+    const sfx = {
+      cursor() {
+        // 軽快な「ピッ」
+        playTone(987.77, 0.055, 0, "square", 0.05);
+      },
+      confirm() {
+        // 明るい「ピポッ」
+        playTone(783.99, 0.06, 0, "square", 0.06);
+        playTone(1046.5, 0.09, 0.055, "square", 0.06);
+      },
+      cancel() {
+        // 消去・キャンセルの「ブブッ」
+        playTone(220, 0.07, 0, "sawtooth", 0.055);
+        playTone(164.81, 0.1, 0.06, "sawtooth", 0.055);
+      },
+      exp() {
+        // 経験値獲得の「ピロリン♪」
+        playTone(659.25, 0.07, 0, "square", 0.06);
+        playTone(880.0, 0.07, 0.06, "square", 0.06);
+        playTone(1318.51, 0.16, 0.12, "square", 0.065);
+      },
+      levelUp() {
+        // レベルアップ・勝利ファンファーレ風
+        const notes = [
+          [523.25, 0.08, 0.0],
+          [659.25, 0.08, 0.08],
+          [783.99, 0.08, 0.16],
+          [1046.5, 0.22, 0.24],
+          [783.99, 0.09, 0.46],
+          [1046.5, 0.36, 0.56]
+        ];
+        notes.forEach(([f, d, t]) => playTone(f, d, t, "square", 0.075));
+      }
+    };
+    // =========================================================
 
     let items = loadItems();
+    let stats = loadStats();
 
     const taskInput = document.getElementById("taskInput");
     const addBtn = document.getElementById("addBtn");
     const copyMarkdownBtn = document.getElementById("copyMarkdownBtn");
+    const soundToggleBtn = document.getElementById("soundToggleBtn");
     const toast = document.getElementById("toast");
+
+    function updateSoundButton() {
+      soundToggleBtn.textContent = soundEnabled ? "♪ 音: ON" : "♪ 音: OFF";
+      soundToggleBtn.classList.toggle("is-off", !soundEnabled);
+    }
 
     function loadItems() {
       try {
@@ -462,8 +663,262 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     }
 
-    function showToast(message) {
+    function loadStats() {
+      try {
+        const raw = localStorage.getItem(STATS_KEY);
+        return raw ? JSON.parse(raw) : { exp: 0 };
+      } catch {
+        return { exp: 0 };
+      }
+    }
+
+    function saveStats() {
+      localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+    }
+
+    // レベル計算：LV1->2は50、LV2->3は80、以降+30ずつ増加
+    function getLevelInfo(totalExp) {
+      let level = 1;
+      let remaining = totalExp;
+      let needed = 50;
+      while (remaining >= needed) {
+        remaining -= needed;
+        level += 1;
+        needed += 30;
+      }
+      return {
+        level,
+        currentExpInLevel: remaining,
+        neededForNext: needed,
+        toNext: needed - remaining
+      };
+    }
+
+    function renderStats() {
+      const info = getLevelInfo(stats.exp);
+      document.getElementById("stat-lv").textContent = info.level;
+      document.getElementById("stat-exp").textContent = stats.exp;
+      document.getElementById("stat-next").textContent = info.toNext;
+      const pct = Math.min(100, Math.round((info.currentExpInLevel / info.neededForNext) * 100));
+      document.getElementById("exp-gauge-fill").style.width = `${pct}%`;
+    }
+
+    function showToast(message, isLevelUp = false) {
       toast.textContent = message;
+      toast.classList.toggle("level-up", isLevelUp);
       toast.classList.add("show");
       clearTimeout(showToast._timer);
-      show
+      showToast._timer = setTimeout(() => {
+        toast.classList.remove("show");
+      }, isLevelUp ? 3200 : 2000);
+    }
+
+    function addTasksFromInput() {
+      const lines = taskInput.value
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+
+      if (lines.length === 0) return;
+
+      sfx.confirm();
+      const now = Date.now();
+      lines.forEach((text, index) => {
+        items.unshift({
+          id: `${now}-${index}-${Math.random().toString(36).slice(2, 7)}`,
+          text,
+          status: "inbox",
+          energy: "normal",
+          expAwarded: false
+        });
+      });
+
+      taskInput.value = "";
+      saveItems();
+      render();
+      showToast(`${lines.length}件をリストに記録した！`);
+    }
+
+    function moveItem(id, newStatus) {
+      const item = items.find((it) => it.id === id);
+      if (!item) return;
+
+      const prevStatus = item.status;
+      item.status = newStatus;
+
+      // 完了に初めて移動したときにEXPを付与
+      if (newStatus === "done" && prevStatus !== "done" && !item.expAwarded) {
+        const beforeLv = getLevelInfo(stats.exp).level;
+        const gained = ENERGY_EXP[item.energy] || 25;
+        stats.exp += gained;
+        item.expAwarded = true;
+        saveStats();
+
+        const afterLv = getLevelInfo(stats.exp).level;
+        if (afterLv > beforeLv) {
+          sfx.levelUp();
+          showToast(`★ LEVEL UP！ LV ${beforeLv} → LV ${afterLv}！（+${gained} EXP）`, true);
+        } else {
+          sfx.exp();
+          showToast(`${gained} EXP を獲得した！`);
+        }
+      } else {
+        sfx.cursor();
+      }
+
+      saveItems();
+      render();
+    }
+
+    function cycleEnergy(id) {
+      const item = items.find((it) => it.id === id);
+      if (!item) return;
+      sfx.confirm();
+      const idx = ENERGY_ORDER.indexOf(item.energy);
+      item.energy = ENERGY_ORDER[(idx + 1) % ENERGY_ORDER.length];
+      saveItems();
+      render();
+    }
+
+    function deleteItem(id) {
+      sfx.cancel();
+      items = items.filter((it) => it.id !== id);
+      saveItems();
+      render();
+    }
+
+    function buildMarkdown() {
+      const info = getLevelInfo(stats.exp);
+      const header = `# ステータス：LV ${info.level} / 累計 ${stats.exp} EXP`;
+      const statuses = ["now", "inbox", "hold", "done"];
+      const sections = statuses.map((status) => {
+        const list = items.filter((it) => it.status === status);
+        const heading = `## ${STATUS_LABELS[status]}（${list.length}）`;
+        if (list.length === 0) {
+          return `${heading}\n- なし`;
+        }
+        const checkbox = status === "done" ? "[x]" : "[ ]";
+        const lines = list.map((it) => `- ${checkbox} ${it.text}（${ENERGY_LABELS[it.energy]}）`);
+        return `${heading}\n${lines.join("\n")}`;
+      });
+      return `${header}\n\n${sections.join("\n\n")}`;
+    }
+
+    async function copyMarkdown() {
+      sfx.confirm();
+      const md = buildMarkdown();
+      try {
+        await navigator.clipboard.writeText(md);
+        showToast("Markdownでコピーした！");
+      } catch {
+        const helper = document.createElement("textarea");
+        helper.value = md;
+        document.body.appendChild(helper);
+        helper.select();
+        document.execCommand("copy");
+        document.body.removeChild(helper);
+        showToast("Markdownでコピーした！");
+      }
+    }
+
+    function render() {
+      renderStats();
+      const statuses = ["inbox", "now", "hold", "done"];
+
+      statuses.forEach((status) => {
+        const listEl = document.getElementById(`list-${status}`);
+        const countEl = document.getElementById(`count-${status}`);
+        const filtered = items.filter((it) => it.status === status);
+
+        countEl.textContent = filtered.length;
+        listEl.innerHTML = "";
+
+        if (status === "now") {
+          const nowCol = document.getElementById("column-now");
+          nowCol.classList.toggle("is-over", filtered.length > 3);
+        }
+
+        if (filtered.length === 0) {
+          const empty = document.createElement("p");
+          empty.className = "empty-text";
+          empty.textContent = "－ なし －";
+          listEl.appendChild(empty);
+          return;
+        }
+
+        filtered.forEach((item) => {
+          const card = document.createElement("article");
+          card.className = "card";
+
+          const text = document.createElement("p");
+          text.className = "card-text";
+          text.textContent = item.text;
+          card.appendChild(text);
+
+          const footer = document.createElement("div");
+          footer.className = "card-footer";
+
+          const leftMeta = document.createElement("div");
+          const energyBtn = document.createElement("button");
+          energyBtn.type = "button";
+          energyBtn.className = `energy-tag energy-${item.energy}`;
+          energyBtn.textContent = `${ENERGY_LABELS[item.energy]}`;
+          energyBtn.title = "タップで重さを切り替え";
+          energyBtn.addEventListener("click", () => cycleEnergy(item.id));
+          leftMeta.appendChild(energyBtn);
+
+          const expHint = document.createElement("span");
+          expHint.className = "exp-badge";
+          expHint.textContent = item.expAwarded ? "済" : `+${ENERGY_EXP[item.energy]}EXP`;
+          leftMeta.appendChild(expHint);
+
+          footer.appendChild(leftMeta);
+
+          const actions = document.createElement("div");
+          actions.className = "move-actions";
+
+          statuses.forEach((targetStatus) => {
+            if (targetStatus === status) return;
+            const moveBtn = document.createElement("button");
+            moveBtn.type = "button";
+            moveBtn.className = "mini-btn";
+            moveBtn.textContent = MOVE_BUTTON_LABELS[targetStatus];
+            moveBtn.addEventListener("click", () => moveItem(item.id, targetStatus));
+            actions.appendChild(moveBtn);
+          });
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "mini-btn danger";
+          delBtn.textContent = "削除";
+          delBtn.addEventListener("click", () => deleteItem(item.id));
+          actions.appendChild(delBtn);
+
+          footer.appendChild(actions);
+          card.appendChild(footer);
+          listEl.appendChild(card);
+        });
+      });
+    }
+
+    soundToggleBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      saveSoundSetting();
+      updateSoundButton();
+      if (soundEnabled) sfx.confirm();
+    });
+
+    addBtn.addEventListener("click", addTasksFromInput);
+    taskInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        addTasksFromInput();
+      }
+    });
+    copyMarkdownBtn.addEventListener("click", copyMarkdown);
+
+    updateSoundButton();
+    render();
+  </script>
+</body>
+</html>
