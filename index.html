@@ -51,7 +51,7 @@
     }
 
     .container {
-      max-width: 1140px;
+      max-width: 1180px;
       margin: 0 auto;
       padding: 20px 16px 48px;
     }
@@ -221,7 +221,7 @@
       align-items: start;
     }
 
-    @media (max-width: 980px) {
+    @media (max-width: 1040px) {
       .board {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
@@ -337,7 +337,7 @@
     }
 
     .card-text {
-      margin: 0 0 10px;
+      margin: 0 0 8px;
       font-size: 0.92rem;
       word-break: break-word;
       white-space: pre-wrap;
@@ -353,6 +353,49 @@
       text-decoration: line-through;
       color: var(--text-muted);
     }
+
+    /* 予想時間・実績時間 */
+    .time-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .time-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .time-input {
+      width: 48px;
+      padding: 2px 4px;
+      border: 1px solid rgba(126, 166, 224, 0.65);
+      border-radius: 4px;
+      background: rgba(4, 10, 30, 0.8);
+      color: var(--text-main);
+      font: inherit;
+      font-size: 0.75rem;
+      text-align: right;
+    }
+
+    .time-input:focus {
+      outline: none;
+      border-color: var(--gold);
+    }
+
+    .time-diff {
+      font-weight: 700;
+      font-size: 0.72rem;
+    }
+
+    .time-diff.fast { color: var(--cyan); }
+    .time-diff.exact { color: var(--gold); }
+    .time-diff.slow { color: var(--danger); }
 
     .card-footer {
       display: flex;
@@ -601,28 +644,21 @@
     }
 
     const sfx = {
-      cursor() {
-        // 軽快な「ピッ」
-        playTone(987.77, 0.055, 0, "square", 0.05);
-      },
+      cursor() { playTone(987.77, 0.055, 0, "square", 0.05); },
       confirm() {
-        // 明るい「ピポッ」
         playTone(783.99, 0.06, 0, "square", 0.06);
         playTone(1046.5, 0.09, 0.055, "square", 0.06);
       },
       cancel() {
-        // 消去・キャンセルの「ブブッ」
         playTone(220, 0.07, 0, "sawtooth", 0.055);
         playTone(164.81, 0.1, 0.06, "sawtooth", 0.055);
       },
       exp() {
-        // 経験値獲得の「ピロリン♪」
         playTone(659.25, 0.07, 0, "square", 0.06);
         playTone(880.0, 0.07, 0.06, "square", 0.06);
         playTone(1318.51, 0.16, 0.12, "square", 0.065);
       },
       levelUp() {
-        // レベルアップ・勝利ファンファーレ風
         const notes = [
           [523.25, 0.08, 0.0],
           [659.25, 0.08, 0.08],
@@ -676,7 +712,6 @@
       localStorage.setItem(STATS_KEY, JSON.stringify(stats));
     }
 
-    // レベル計算：LV1->2は50、LV2->3は80、以降+30ずつ増加
     function getLevelInfo(totalExp) {
       let level = 1;
       let remaining = totalExp;
@@ -729,7 +764,9 @@
           text,
           status: "inbox",
           energy: "normal",
-          expAwarded: false
+          expAwarded: false,
+          estMin: "",
+          actMin: ""
         });
       });
 
@@ -746,7 +783,6 @@
       const prevStatus = item.status;
       item.status = newStatus;
 
-      // 完了に初めて移動したときにEXPを付与
       if (newStatus === "done" && prevStatus !== "done" && !item.expAwarded) {
         const beforeLv = getLevelInfo(stats.exp).level;
         const gained = ENERGY_EXP[item.energy] || 25;
@@ -780,11 +816,47 @@
       render();
     }
 
+    function updateTime(id, field, value, diffEl) {
+      const item = items.find((it) => it.id === id);
+      if (!item) return;
+      item[field] = value === "" ? "" : Math.max(0, Number(value));
+      saveItems();
+      updateDiffLabel(item, diffEl);
+    }
+
+    function updateDiffLabel(item, diffEl) {
+      const est = item.estMin;
+      const act = item.actMin;
+      if (est === "" || est === undefined || act === "" || act === undefined || Number.isNaN(Number(est)) || Number.isNaN(Number(act))) {
+        diffEl.textContent = "";
+        diffEl.className = "time-diff";
+        return;
+      }
+      const diff = Number(act) - Number(est);
+      if (diff < 0) {
+        diffEl.textContent = `(${diff}分)`;
+        diffEl.className = "time-diff fast";
+      } else if (diff === 0) {
+        diffEl.textContent = "(ぴったり！)";
+        diffEl.className = "time-diff exact";
+      } else {
+        diffEl.textContent = `(+${diff}分)`;
+        diffEl.className = "time-diff slow";
+      }
+    }
+
     function deleteItem(id) {
       sfx.cancel();
       items = items.filter((it) => it.id !== id);
       saveItems();
       render();
+    }
+
+    function formatTimeMarkdown(item) {
+      const parts = [];
+      if (item.estMin !== "" && item.estMin !== undefined) parts.push(`予想${item.estMin}分`);
+      if (item.actMin !== "" && item.actMin !== undefined) parts.push(`実績${item.actMin}分`);
+      return parts.length > 0 ? ` / ${parts.join("・")}` : "";
     }
 
     function buildMarkdown() {
@@ -798,7 +870,7 @@
           return `${heading}\n- なし`;
         }
         const checkbox = status === "done" ? "[x]" : "[ ]";
-        const lines = list.map((it) => `- ${checkbox} ${it.text}（${ENERGY_LABELS[it.energy]}）`);
+        const lines = list.map((it) => `- ${checkbox} ${it.text}（${ENERGY_LABELS[it.energy]}${formatTimeMarkdown(it)}）`);
         return `${heading}\n${lines.join("\n")}`;
       });
       return `${header}\n\n${sections.join("\n\n")}`;
@@ -854,6 +926,48 @@
           text.className = "card-text";
           text.textContent = item.text;
           card.appendChild(text);
+
+          // 予想時間・実績時間エリア
+          const timeRow = document.createElement("div");
+          timeRow.className = "time-row";
+
+          const diffEl = document.createElement("span");
+          diffEl.className = "time-diff";
+
+          const estWrap = document.createElement("label");
+          estWrap.className = "time-field";
+          estWrap.textContent = "予想";
+          const estInput = document.createElement("input");
+          estInput.type = "number";
+          estInput.min = "0";
+          estInput.inputMode = "numeric";
+          estInput.className = "time-input";
+          estInput.placeholder = "-";
+          estInput.value = item.estMin ?? "";
+          estInput.addEventListener("input", (e) => updateTime(item.id, "estMin", e.target.value, diffEl));
+          estWrap.appendChild(estInput);
+          estWrap.append("分");
+
+          const actWrap = document.createElement("label");
+          actWrap.className = "time-field";
+          actWrap.textContent = "実績";
+          const actInput = document.createElement("input");
+          actInput.type = "number";
+          actInput.min = "0";
+          actInput.inputMode = "numeric";
+          actInput.className = "time-input";
+          actInput.placeholder = "-";
+          actInput.value = item.actMin ?? "";
+          actInput.addEventListener("input", (e) => updateTime(item.id, "actMin", e.target.value, diffEl));
+          actWrap.appendChild(actInput);
+          actWrap.append("分");
+
+          updateDiffLabel(item, diffEl);
+
+          timeRow.appendChild(estWrap);
+          timeRow.appendChild(actWrap);
+          timeRow.appendChild(diffEl);
+          card.appendChild(timeRow);
 
           const footer = document.createElement("div");
           footer.className = "card-footer";
